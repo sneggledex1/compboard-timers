@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>COMPOARD Timers</title>
+<style>
+:root{color-scheme:dark;--page:#0b1018;--card:#171e28;--line:#3b4857;--orbit:#26384b;--orbitcard:#344a60;--orbitline:#607b95}
+*{box-sizing:border-box}body{margin:0;padding:22px;background:var(--page);color:#fff;font-family:Arial,Helvetica,sans-serif}
+main{max-width:900px;margin:auto}.group{padding:12px;margin:0 0 16px;border-radius:12px;background:var(--page)}
+.group.orbituary{background:var(--orbit)}
+h2{font-size:18px;letter-spacing:1.5px;margin:0 0 10px;padding-bottom:9px;border-bottom:1px solid var(--line)}
+.orbituary h2{border-color:var(--orbitline)}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:9px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:9px;padding:12px;display:grid;gap:9px}
+.orbituary .card{background:var(--orbitcard);border-color:var(--orbitline)}
+.name{text-align:center;font-size:12px;font-weight:700;letter-spacing:1px}
+.time{text-align:center;font-size:30px;font-weight:700;font-variant-numeric:tabular-nums}
+.time.warning{color:#ff7777}.controls{display:grid;grid-template-columns:1fr 1fr 1fr;gap:5px}
+button{border:0;border-radius:6px;padding:9px 5px;font-weight:700;cursor:pointer;background:#d7dee7;color:#18202a}
+button:active{transform:translateY(1px)}button.start{background:#20a45b;color:white}button.stop{background:#b84343;color:white}
+.note{text-align:center;color:#c3ccd7;font-size:10px;letter-spacing:.3px}
+.status{text-align:center;font-size:11px;color:#c3ccd7;min-height:12px}
+@media(max-width:480px){body{padding:12px}.cards{grid-template-columns:repeat(2,minmax(0,1fr))}.card{padding:9px}.time{font-size:25px}button{font-size:11px;padding:8px 3px}}
+</style>
+</head>
+<body>
+<main>
+  <section class="group">
+    <h2>CHECKMATE</h2>
+    <div class="cards" id="checkmate"></div>
+  </section>
+  <section class="group orbituary">
+    <h2>ORBITUARY</h2>
+    <div class="cards" id="orbituary"></div>
+  </section>
+  <section class="group">
+    <h2>RUIN</h2>
+    <div class="cards" id="ruin"></div>
+  </section>
+</main>
+<script>
+const definitions = [
+  {id:1,group:"checkmate"},{id:2,group:"checkmate"},{id:3,group:"checkmate"},
+  {id:4,group:"orbituary"},{id:7,group:"orbituary"},
+  {id:5,group:"ruin"},{id:6,group:"ruin"}
+];
+const timers = new Map();
+let audioContext;
+function sound(freq=880,duration=.12){
+  try{
+    audioContext ||= new (window.AudioContext||window.webkitAudioContext)();
+    if(audioContext.state==="suspended") audioContext.resume();
+    const osc=audioContext.createOscillator(), gain=audioContext.createGain();
+    osc.frequency.value=freq;osc.connect(gain);gain.connect(audioContext.destination);
+    gain.gain.setValueAtTime(.0001,audioContext.currentTime);
+    gain.gain.exponentialRampToValueAtTime(.16,audioContext.currentTime+.015);
+    gain.gain.exponentialRampToValueAtTime(.0001,audioContext.currentTime+duration);
+    osc.start();osc.stop(audioContext.currentTime+duration);
+  }catch(e){}
+}
+function remaining(t){return t.endAt ? Math.max(0,Math.ceil((t.endAt-Date.now())/1000)) : t.remaining}
+function fmt(s){return String(Math.floor(s/60)).padStart(2,"0")+":"+String(s%60).padStart(2,"0")}
+function update(t){
+  const s=remaining(t), time=document.querySelector(`#timer-${t.id} .time`), status=document.querySelector(`#timer-${t.id} .status`), start=document.querySelector(`#timer-${t.id} .start`);
+  time.textContent=fmt(s);time.classList.toggle("warning",s>0&&s<=30);
+  status.textContent=t.finished?"TIME FINISHED":t.endAt?"RUNNING":"READY";
+  start.textContent=t.endAt?"STOP":"START";start.classList.toggle("stop",!!t.endAt);
+}
+function pause(t){t.remaining=remaining(t);t.endAt=null;t.finished=false;update(t)}
+function makeCard(t){
+  const el=document.createElement("article");el.className="card";el.id=`timer-${t.id}`;
+  el.innerHTML=`<div class="name">COMPOARD ${String(t.id).padStart(2,"0")}</div>
+    <div class="time">30:00</div>
+    <div class="controls">
+      <button data-action="minus">−1m</button><button data-action="reset">RESET</button><button data-action="plus">+1m</button>
+    </div>
+    <button class="start" data-action="start">START</button>
+    <div class="note">ALARM: LAST 30 SECONDS</div><div class="status">READY</div>`;
+  el.addEventListener("click",e=>{
+    const action=e.target.dataset.action;if(!action)return;
+    if(action==="start"){
+      if(t.endAt){pause(t)}
+      else if(remaining(t)>0){t.endAt=Date.now()+t.remaining*1000;t.finished=false;update(t)}
+      sound(660,.07);
+    }else{
+      const current=remaining(t);
+      if(action==="reset"){t.remaining=1800;t.endAt=null;t.finished=false}
+      if(action==="minus"){t.remaining=Math.max(0,current-60);t.endAt=null;t.finished=false}
+      if(action==="plus"){t.remaining=current+60;t.endAt=null;t.finished=false}
+      update(t);
+    }
+  });
+  document.getElementById(t.group).appendChild(el);update(t);
+}
+definitions.forEach(d=>{const t={...d,remaining:1800,endAt:null,finished:false,lastSecond:null};timers.set(t.id,t);makeCard(t)});
+setInterval(()=>{
+  for(const t of timers.values()){
+    if(!t.endAt)continue;
+    const s=remaining(t);
+    if(s===30 && t.lastSecond!==30){sound(740,.2);t.lastSecond=30}
+    if(s===0){t.endAt=null;t.remaining=0;t.finished=true;sound(990,.5)}
+    update(t);
+  }
+},200);
+</script>
+</body>
+</html>
